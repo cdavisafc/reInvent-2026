@@ -43,7 +43,7 @@ heartbeat_table = "agent-session-heartbeats"
 
 [[agents]]
 label = "Concierge"              # the section's title
-task_queue = "spike-concierge"   # the queue the agent's Workers poll
+task_queue = "order-support-concierge"   # the queue the agent's Workers poll
 
 [[agents]]
 label = "ReAct Agent"

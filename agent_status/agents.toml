@@ -14,8 +14,12 @@ workflow_type = "ReactAgent"
 
 [[agents]]
 label = "Order Concierge"
-task_queue = "spike-concierge"
+task_queue = "order-support-concierge"
 
 [[agents]]
-label = "Order Shipping"
-task_queue = "spike-shipping"
+label = "Shipping Specialist"
+task_queue = "order-support-shipping"
+
+[[agents]]
+label = "Orders & Refunds Specialist"
+task_queue = "order-support-orders"
