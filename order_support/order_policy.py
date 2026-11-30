@@ -105,7 +105,11 @@ class JudgeRequest(BaseModel):
 
     tool_name: str
     tool_input: dict[str, Any]
+    # The specialist's own conversation: messages it received, its tool calls and results.
     transcript: list[dict[str, Any]]
+    # When a concierge asked the specialist: the customer's conversation with the concierge so far,
+    # including the concierge's calls to specialists and their replies. Empty for a direct session.
+    concierge_conversation: list[dict[str, Any]] = []
 
 
 Judge = Callable[[JudgeRequest], Awaitable[OrderJudgment]]
@@ -196,11 +200,17 @@ def decide(
     )
 
 
-def history_evaluator(history: Callable[[], list[dict[str, Any]]], judge: Judge):
-    """An auto-mode evaluator that judges each call against ``history()`` as it is at that moment.
+def history_evaluator(
+    history: Callable[[], list[dict[str, Any]]],
+    judge: Judge,
+    concierge_conversation: Callable[[], list[dict[str, Any]]] = list,
+):
+    """An auto-mode evaluator that judges each call against the conversation as it is at that moment.
 
-    ``history`` returns the specialist's Strands messages; ``judge`` asks the judge (in the
-    workflow, an activity). Both are read per call, so every decision sees the whole conversation.
+    ``history`` returns the specialist's Strands messages; ``concierge_conversation`` the
+    customer's conversation with the concierge that asked it, if one did; ``judge`` asks the judge
+    (in the workflow, an activity). All are read per call, so every decision sees the whole
+    conversation.
     """
 
     async def evaluate(context: AutoApprovalContext) -> AutoApprovalDecision:
@@ -212,6 +222,7 @@ def history_evaluator(history: Callable[[], list[dict[str, Any]]], judge: Judge)
                 tool_name=context.tool_name,
                 tool_input=context.tool_input,
                 transcript=transcript(messages),
+                concierge_conversation=concierge_conversation(),
             )
         )
         return decide(

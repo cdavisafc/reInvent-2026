@@ -18,6 +18,11 @@ an activity in flight, and a serverless Worker can't drain. See
   participant), a child workflow signals its parent with the reply or the error. It does this for
   every message; the parent ignores replies to messages it didn't send.
 
+It also carries the parent's conversation to the child, which the harness doesn't: given a
+``conversation`` callable, the parent signals the child its conversation so far before each
+message, and the child keeps the latest as :attr:`SubagentSignalRunner.parent_conversation`. So a
+child can judge what it is asked against what the person actually said to the parent.
+
 Everything else in the harness's subagent turn is kept: the per-subagent FIFO gate, the
 ``subagent_reply_received`` marker, and the ``AgentClosed`` handling. It overrides
 ``AgentWorkflowRunner.run_subagent_turn`` (copied from temporal-agent-harness 0.11.1, with only
@@ -25,6 +30,7 @@ the activity replaced) and two private hooks, ``_dispatch_turn`` and ``_run_part
 Delete this module once temporal-agent-kit ships an equivalent.
 """
 
+from collections.abc import Callable
 from datetime import timedelta
 from typing import Any, Literal
 
@@ -44,6 +50,7 @@ from temporalio.exceptions import ActivityError, ApplicationError, FailureError
 from temporalio.service import RPCError, RPCStatusCode
 
 SUBAGENT_REPLY_SIGNAL = "subagent_turn_reply"
+PARENT_CONVERSATION_SIGNAL = "parent_conversation"
 SEND_SUBAGENT_MESSAGE_ACTIVITY = "send_subagent_message"
 # Only the send: the child accepts or rejects the message right away.
 SUBAGENT_SEND_TIMEOUT = timedelta(seconds=30)
@@ -110,13 +117,28 @@ async def send_subagent_message(req: SendSubagentMessageInput) -> AgentMessageRe
 class SubagentSignalRunner(AgentWorkflowRunner):
     """An ``AgentWorkflowRunner`` whose subagent turns wait for a reply signal, not an activity."""
 
-    def __init__(self, *args: Any, **kwargs: Any) -> None:
+    def __init__(
+        self,
+        *args: Any,
+        conversation: Callable[[], list[dict[str, Any]]] | None = None,
+        **kwargs: Any,
+    ) -> None:
+        """``conversation``, on a parent, returns its conversation so far as JSON-able entries;
+        each child is sent it before each message. The other arguments are the harness's."""
         super().__init__(*args, **kwargs)
         # Parent: replies from children, by message_id.
         self._subagent_replies: dict[str, SubagentReply] = {}
+        self._conversation = conversation
         # Child: each handled message's outcome, by message_id, until it is signalled.
         self._handled: dict[str, tuple[Literal["ok", "error"], dict[str, Any] | str]] = {}
+        # Child: the parent's conversation as of the latest message it sent (empty when this
+        # agent runs on its own).
+        self.parent_conversation: list[dict[str, Any]] = []
         workflow.set_signal_handler(SUBAGENT_REPLY_SIGNAL, self._on_subagent_reply)
+        workflow.set_signal_handler(PARENT_CONVERSATION_SIGNAL, self._on_parent_conversation)
+
+    def _on_parent_conversation(self, entries: list[dict[str, Any]]) -> None:
+        self.parent_conversation = entries
 
     def _on_subagent_reply(self, reply: dict[str, Any]) -> None:
         # A plain dict on the wire: the parent's and the child's clients use different data
@@ -149,6 +171,11 @@ class SubagentSignalRunner(AgentWorkflowRunner):
                     "run_subagent_turn called with no active turn to publish against",
                     type="NoActiveTurn",
                     non_retryable=True,
+                )
+            if self._conversation is not None:
+                # Awaited, so the child has it before the message arrives.
+                await workflow.get_external_workflow_handle(inst.workflow_id).signal(
+                    PARENT_CONVERSATION_SIGNAL, self._conversation()
                 )
             try:
                 accepted = await workflow.execute_activity(

@@ -19,7 +19,7 @@ example's directory, so run its scripts from inside it.
 
 ## Running the demo with every agent
 
-One UI can list the ReAct agent, the Concierge and Shipping together: `serve` takes several
+One UI can list the ReAct agent and the three order-support agents together: `serve` takes several
 `agents.toml` registries and merges them. Each agent's Worker runs on AgentCore, so first deploy
 `react_agent_sessions/` and `order_support/` as their READMEs describe. Both use the same Temporal
 namespace and the shared heartbeat table from `agent_status/`.
@@ -30,7 +30,7 @@ profile) and AWS credentials exported, run each of these in its own terminal:
 | Process | Command | Port |
 |---|---|---|
 | Session manager | `cd order_support && uv run temporal-agent-harness session-manager` | none |
-| HTTP API, all three agents | `cd order_support && uv run temporal-agent-harness serve ../react_agent_sessions/agents.toml agents.toml --port 8000` | 8000 |
+| HTTP API, every agent | `cd order_support && uv run temporal-agent-harness serve ../react_agent_sessions/agents.toml agents.toml --port 8000` | 8000 |
 | UI | `cd temporal-agent-kit/typescript/apps/ui && pnpm dev` | 5173 |
 | Status page | `cd agent_status && uv run python status_page.py` | 8100 |
 | ReAct terminal client (optional, to answer `ask_user`) | `cd react_agent_sessions && uv run python client.py` | none |

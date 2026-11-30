@@ -33,6 +33,8 @@ The fixes are design changes in the kit. Those designs were reasonable for a lon
 | 9 | A handler's failure reaches the UI as `str(e)` only | Rough edge | Log the traceback in the handler | Not raised |
 | 10 | `serve` ignores changed registries while `session-manager` runs | Rough edge | Terminate `session-manager` | Not raised |
 | 11 | The UI timeline drops a reused subagent's actions on later turns | Bug (UI) | Reload the page | Not raised |
+| 12 | A subagent sees only the message it's sent, not its parent's conversation | Design gap | `order_support/subagent_signals.py` sends it | Not raised |
+| 13 | The UI asks a person to approve a call that auto mode is still evaluating | Bug (UI) | A faster judge model shrinks the window | Not raised |
 
 "Not raised" means there's no issue on temporal-agent-kit yet. Filing one is public, so each
 waits for a go-ahead.
@@ -168,3 +170,44 @@ the timeline doesn't show any of its actions (tool calls, approvals).
   actions then appear, that confirms the cause.
 - **Workaround:** reload the page. Starting a new specialist on each prompt would avoid the gap,
   but it would lose the specialist's conversation, which auto mode judges calls against.
+
+### 12. A subagent sees only the message it's sent, not its parent's conversation
+
+`subagent_toolset`'s `<key>_ask` passes the child only the parent model's message. The child has
+no way to see the conversation that led to it. That matters as soon as a child makes decisions
+that depend on context, such as auto-mode approvals. In the order-support demo, the customer asked
+the Concierge about order 1028, which only Shipping handled, and then asked for a refund of order
+1042. Orders was started for the refund and only ever saw 1042, so its judge took 1042 to be the
+order under discussion. The refund escalated when it should have been rejected.
+
+- **Workaround:** `SubagentSignalRunner` takes a `conversation=` callable. Before each message,
+  the parent signals the child its conversation so far, and the child keeps the latest as
+  `parent_conversation`. The order-support specialists' judge reads it as `concierge_conversation`.
+  Test: `order_support/tests/test_conversation_context_e2e.py`.
+- **Upstream:** a kit-level option for a parent to pass context (or its transcript) with each
+  subagent message.
+
+### 13. The UI asks a person to approve a call that auto mode is still evaluating
+
+Seen 2026-11-29 in the order-support demo. With auto mode on, every gated call briefly shows an
+approval card with approve and deny buttons. If the evaluator then approves or rejects the call,
+the card disappears. On our specialists the judge is a Bedrock call that takes a few seconds, so
+the card is on screen long enough to look like a real request.
+
+- **Cause:** two parts.
+  - The harness publishes `tool_approval_requested` *before* it runs the evaluator, so a person
+    can step in while the evaluator works (`auto_approval_evaluation_superseded` covers a person
+    deciding first). That ordering is defensible for the protocol.
+  - The UI renders an actionable card from `tool_approval_requested` until
+    `tool_approval_resolved` (`apps/ui/src/lib/state/pendingRequests.ts`), whether or not an
+    evaluation is running. That's the problem. The UI already receives
+    `auto_approval_evaluation_started` and tracks an "evaluating" status elsewhere
+    (`state/flowProjection.ts`, `state/replyStatus.ts`), so it has what it needs.
+- **Why it matters:** it asks a person to decide something that is about to be decided for them,
+  and invites them to race the evaluator. It also makes auto mode look broken in a demo: the
+  prompt appears, then vanishes.
+- **Suggested fix:** while an evaluation is in progress, don't present the card as a request.
+  Show it as "being evaluated by `<evaluator>`" with no buttons, or with the buttons clearly
+  secondary. Turn it into a request only when the evaluator escalates or fails.
+- **Workaround:** none in the UI. A faster judge model (`ORDER_JUDGE_MODEL_ID` on the specialist
+  runtimes) shrinks the window.

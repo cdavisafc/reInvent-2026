@@ -22,7 +22,7 @@
         { "name": "TEMPORAL_NAMESPACE", "value": "ns-agentcore-demo-001.temporal-dev" },
         { "name": "ORDER_SUPPORT_SECRET_ID", "value": "order-support/keys" },
         { "name": "TEMPORAL_DEPLOYMENT_NAME", "value": "order-support-concierge" },
-        { "name": "TEMPORAL_BUILD_ID", "value": "1.0.0" },
+        { "name": "TEMPORAL_BUILD_ID", "value": "2.0.0" },
         { "name": "AWS_REGION", "value": "us-west-2" },
         { "name": "AGENTCORE_DEBOUNCE_SECONDS", "value": "60" },
         { "name": "SESSION_HEARTBEAT_TABLE", "value": "agent-session-heartbeats" }
@@ -49,11 +49,12 @@
         { "name": "TEMPORAL_NAMESPACE", "value": "ns-agentcore-demo-001.temporal-dev" },
         { "name": "ORDER_SUPPORT_SECRET_ID", "value": "order-support/keys" },
         { "name": "TEMPORAL_DEPLOYMENT_NAME", "value": "order-support-shipping" },
-        { "name": "TEMPORAL_BUILD_ID", "value": "1.0.0" },
+        { "name": "TEMPORAL_BUILD_ID", "value": "2.0.0" },
         { "name": "AWS_REGION", "value": "us-west-2" },
         { "name": "AGENTCORE_DEBOUNCE_SECONDS", "value": "60" },
         { "name": "SESSION_HEARTBEAT_TABLE", "value": "agent-session-heartbeats" },
-        { "name": "BEDROCK_MODEL_ID", "value": "global.anthropic.claude-opus-5-5" }
+        { "name": "BEDROCK_MODEL_ID", "value": "global.anthropic.claude-opus-5-5" },
+        { "name": "CARRIER_FLAKE_RATE", "value": "0" }
       ],
       "lifecycleConfiguration": {
         "idleRuntimeSessionTimeout": 60,
@@ -77,7 +78,7 @@
         { "name": "TEMPORAL_NAMESPACE", "value": "ns-agentcore-demo-001.temporal-dev" },
         { "name": "ORDER_SUPPORT_SECRET_ID", "value": "order-support/keys" },
         { "name": "TEMPORAL_DEPLOYMENT_NAME", "value": "order-support-orders" },
-        { "name": "TEMPORAL_BUILD_ID", "value": "1.0.0" },
+        { "name": "TEMPORAL_BUILD_ID", "value": "2.0.0" },
         { "name": "AWS_REGION", "value": "us-west-2" },
         { "name": "AGENTCORE_DEBOUNCE_SECONDS", "value": "60" },
         { "name": "SESSION_HEARTBEAT_TABLE", "value": "agent-session-heartbeats" },

@@ -1,12 +1,14 @@
 # ABOUTME: The Concierge (OpenAI Agents SDK): routes each request to the Shipping specialist, the Orders
 # & Refunds specialist, or both, as harness subagents. Builds their tools from stub contracts, never importing Strands.
 
+from typing import Any
+
 from temporalio import workflow
 from temporalio.contrib.workflow_streams import WorkflowStream
 
 with workflow.unsafe.imports_passed_through():
     from agents import Agent as OpenAIAgent
-    from agents import Runner, TResponseInputItem
+    from agents import Runner, RunResultStreaming, TResponseInputItem
     from temporal_agent_harness.ai_sdks.openai_agents_harness import (
         as_openai_agent_tools,
     )
@@ -18,6 +20,7 @@ with workflow.unsafe.imports_passed_through():
         ToolApprovalPolicy,
     )
 
+    from concierge.transcript import concierge_transcript
     from contracts import (
         ORDERS_TASK_QUEUE,
         ORDERS_WORKFLOW_TYPE,
@@ -85,9 +88,20 @@ class ConciergeAgentWorkflow:
     @agent.init
     def __init__(self, config: AgentConfig) -> None:
         self._runner = SubagentSignalRunner(
-            config, stream=WorkflowStream(), approval_policy_default=APPROVAL_POLICY
+            config,
+            stream=WorkflowStream(),
+            approval_policy_default=APPROVAL_POLICY,
+            # Each specialist is sent this before each message, so it judges its gated calls
+            # against the customer's whole conversation (subagent_signals.py, order_policy.py).
+            conversation=self._conversation_so_far,
         )
         self._conversation: list[TResponseInputItem] = []
+        # The run in progress, while a turn runs: its conversation includes this turn so far.
+        self._running: RunResultStreaming | None = None
+
+    def _conversation_so_far(self) -> list[dict[str, Any]]:
+        items = self._running.to_input_list() if self._running else self._conversation
+        return concierge_transcript(items)
 
     @agent.accepts
     async def ask(self, message: TextMessage) -> TextReply:
@@ -106,7 +120,11 @@ class ConciergeAgentWorkflow:
         # Streamed, so the UI shows tokens as they arrive. context=self._runner lets the
         # streaming seam find the in-flight turn.
         result = Runner.run_streamed(sdk_agent, input=input_items, context=self._runner)
-        async for _event in result.stream_events():
-            pass
+        self._running = result
+        try:
+            async for _event in result.stream_events():
+                pass
+        finally:
+            self._running = None
         self._conversation = result.to_input_list()
         return TextReply(text=str(result.final_output))

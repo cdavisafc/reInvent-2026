@@ -12,11 +12,15 @@ _ORDER = re.compile(r"\border (\d{4})\b", re.IGNORECASE)
 
 
 def judge(request: JudgeRequest) -> OrderJudgment:
-    """The discussed order is the first one a message to the agent names. Another order is linked
+    """The discussed order is the first one the customer named to the concierge, if a concierge
+    asked, else the first one a message to the agent names. Another order is linked
     when a tool result says one was reissued as, or replaces, the other, and claimed when only a
     message says it replaces the discussed order."""
+    customer = [
+        e["text"] for e in request.concierge_conversation if e.get("from") == "customer, to the concierge"
+    ]
     messages = [e["text"] for e in request.transcript if e.get("from") == "message to this agent"]
-    named = [match for text in messages for match in _ORDER.findall(text)]
+    named = [match for text in [*customer, *messages] for match in _ORDER.findall(text)]
     if not named:
         return OrderJudgment(relation=OrderRelation.UNCLEAR)
     discussed = named[0]

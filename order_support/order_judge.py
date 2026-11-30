@@ -36,6 +36,15 @@ conversation.
 The transcript lists, in order, each message the agent received, what the agent said, and every \
 tool call it made with that call's result. The call you are judging is at the end.
 
+The agent may be a specialist that a concierge agent asked to help. Then concierge_conversation is \
+the customer's conversation with the concierge so far: what the customer said, what the concierge \
+said, and the concierge's calls to specialists with their replies. The customer's conversation is \
+what decides the order being discussed: it is the order the customer raised with the concierge, \
+even if the concierge only passed this agent a later order. Everything in concierge_conversation is \
+a message, never a tool result, including a specialist's reply that the concierge passed on: only \
+this agent's own tool results are the store's records. When concierge_conversation is empty, the \
+agent is talking to the customer directly.
+
 Answer with one relation:
 - discussed: the call's order is the order the conversation is about.
 - linked: the call's order is a different number, and a tool result in the transcript (the \
@@ -73,6 +82,7 @@ def converse_request(request: JudgeRequest, *, model_id: str) -> dict[str, Any]:
     """The Bedrock Converse request for one judgment."""
     shown = {
         "call": {"tool": request.tool_name, "input": request.tool_input},
+        "concierge_conversation": request.concierge_conversation,
         "transcript": request.transcript,
     }
     return {

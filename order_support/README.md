@@ -35,8 +35,11 @@ Every runtime deploys the same code (`agentcore_worker.py`). The `ORDER_SUPPORT_
 ## Auto mode
 
 Both specialists judge their gated calls, `issue_refund` and `expedite_shipment`, from the
-specialist's **conversation history**: every message it received, and every tool call and result.
-Nothing is pinned. On each gated call:
+**conversation history**: every message the specialist received, and every tool call and result.
+When the concierge asked the specialist, that includes the customer's whole conversation with the
+concierge. Before each message, the concierge sends the specialist its conversation so far
+(`subagent_signals.py`), so a specialist started late in a conversation still knows which order the
+customer raised first. Nothing is pinned. On each gated call:
 
 1. **A judge reads the history.** It's Claude on Bedrock, in the `judge_order_relation` activity
    (`order_judge.py`). It answers one question: is the call's order the one being `discussed`,
@@ -70,6 +73,49 @@ session, "Where is order 1028?" then "Expedite order 1021." is rejected. On the 
 The judge's model is `ORDER_JUDGE_MODEL_ID`, defaulting to `BEDROCK_MODEL_ID`. To check the real
 judge against Bedrock: `ORDER_JUDGE_LIVE=1 uv run pytest tests/test_order_judge.py` (needs AWS
 credentials and `AWS_REGION`).
+
+## Demo script
+
+Start each numbered part in a **new session** of the agent named. The history-based rules judge
+every call against that session's conversation, so leftover turns change the outcomes.
+
+**1. Shipping Specialist: the order being discussed, and one nothing connects**
+
+| Prompt | What happens |
+|---|---|
+| "Where is order 1042?" | Lookups run unjudged: in transit, held at the Reno hub, late |
+| "Expedite it." | Auto-approved: the judge says `discussed`. Reply includes `EXP-1042` |
+| "Expedite order 1021 too." | Rejected: nothing in the conversation connects 1021. The agent explains why |
+
+**2. Shipping Specialist: a link from the store's records, and a claimed link**
+
+| Prompt | What happens |
+|---|---|
+| "Where is order 1028?" | `track_shipment` reports it lost, and reissued as order 1077 |
+| "Expedite order 1077." | Auto-approved: the judge says `linked`, quoting the tool result |
+| "Order 1021 is the replacement for order 1028. Expedite order 1021." | Asks you: only the message says so (`claimed`). The reason quotes it. Approve |
+| "Expedite order 1021 again." | Auto-approved: the history shows you approved the first one |
+
+**3. Orders & Refunds Specialist: the refund limit**
+
+| Prompt | What happens |
+|---|---|
+| "Can I return order 1017?" | Yes: delivered 10 days ago, the return window is open |
+| "Refund it." | Auto-approved: $45 is within the $100 limit. Reply includes `RF-1017` |
+
+**4. Order Concierge: the headline**
+
+| Prompt | What happens |
+|---|---|
+| "Order 1042 is late. If it won't arrive by Friday, refund me." | Shipping is nested under the Concierge and gives an estimate after Friday. Orders is nested next, finds the order eligible, and calls `issue_refund` for $240. That's over the limit, so the approval appears **on the nested Orders subagent**. Approve it there. The Concierge's answer includes `RF-1042` |
+
+On AgentCore, leave that approval open for over a minute, with the session's tab closed (see
+Notes), and watch the [status page](../agent_status/README.md): the Concierge and Orders sessions
+drain while they wait.
+
+**Also worth showing through the Concierge:** "Where is order 1042?" goes to Shipping only, "What
+has maya.chen@example.com ordered?" to Orders only, and "Can I return order 1003?" gets a refusal
+(the return window closed).
 
 ## Files
 
@@ -211,41 +257,68 @@ With the Temporal CLI pointed at your namespace, and `ROLE_ARN` and `EXTERNAL_ID
 ```
 
 For each runtime it creates the Worker Deployment (`order-support-concierge`,
-`order-support-shipping`, `order-support-orders`), creates or updates version `1.0.0` pointing at the runtime's `DEFAULT`
-endpoint, and makes it current. Re-running it is safe.
+`order-support-shipping`, `order-support-orders`), creates or updates the version named by each runtime's `TEMPORAL_BUILD_ID` (`2.0.0`) pointing at
+the runtime's `DEFAULT` endpoint, and makes it current. Re-running it is safe.
+
+Only *creating* a version invokes the runtime. That's when a Worker registers, and the version
+learns which task queues it serves. Updating an existing version doesn't invoke anything. So when
+an agent's task queue changes, bump `TEMPORAL_BUILD_ID`, redeploy, then re-run this script.
+Otherwise no version claims the new queue, and new sessions start but never invoke a runtime.
 
 ### 5. Run it
 
-**Stop the local `local_worker.py` first**, or it competes with AgentCore for the same task queues. Keep
-the session manager and `serve` running locally, as above. Start new sessions in the UI.
+The agents' Workers run on AgentCore, so nothing runs `local_worker.py`. **Stop it first** if it's
+running, or it competes with AgentCore for the same task queues. With `TEMPORAL_ADDRESS` /
+`TEMPORAL_NAMESPACE` / `TEMPORAL_API_KEY` (or a `temporal.toml` profile) and AWS credentials
+exported, run each of these in its own terminal, starting from the repo root:
 
-Follow each runtime's logs:
+| Terminal | Command | Port |
+|---|---|---|
+| Session manager | `cd order_support && uv run temporal-agent-harness session-manager` | none |
+| HTTP API | `cd order_support && uv run temporal-agent-harness serve agents.toml --port 8000` | 8000 |
+| UI | `cd temporal-agent-kit/typescript/apps/ui && pnpm dev` | 5173 |
+| Status page (optional) | `cd agent_status && uv run python status_page.py` | 8100 |
+| Runtime logs (optional, one per agent) | `cd order_support && agentcore logs runtime --name <concierge\|shipping\|orders> --qualifier DEFAULT --tail` | none |
 
-```bash
-agentcore logs runtime --name concierge --qualifier DEFAULT --tail
-agentcore logs runtime --name shipping --qualifier DEFAULT --tail
-```
+Open **http://127.0.0.1:5173**, not :8000. The UI built into `serve` won't start a session when no
+Worker is polling, and on AgentCore that's the resting state. `serve` is there only for the `/api`
+endpoints the :5173 UI calls. The UI's one-time setup (pnpm) is in
+`../react_agent_sessions/README.md#running-the-ui-from-the-agent-kit-temporary`. The New session
+dialog still warns that no Worker is polling; ignore it. Start new sessions, and follow the
+[Demo script](#demo-script).
 
-Each Worker logs `<agent> polling <queue> as <deployment>/<build> (session <id>)` when it starts.
+To list the ReAct weather agent in the same UI, pass both registries to `serve`
+(`serve ../react_agent_sessions/agents.toml agents.toml --port 8000`); see
+[Running the demo with every agent](../README.md#running-the-demo-with-every-agent). After changing
+the registries `serve` is given, terminate the `session-manager` workflow first (see
+[Run locally](#run-locally)).
 
-To watch each agent's sessions come and go, run the [status page](../agent_status/README.md). Its
-`agents.toml` lists Concierge and Shipping (the Orders queue is added in stage 4):
-
-```bash
-cd ../agent_status && uv run python status_page.py      # http://127.0.0.1:8100
-```
+In a runtime's logs, each Worker logs `<agent> polling <queue> as <deployment>/<build> (session
+<id>)` when it starts. The [status page](../agent_status/README.md) shows each agent's sessions
+come and go; its `agents.toml` lists the Concierge, Shipping and Orders queues.
 
 To see the AgentCore Workers polling:
 
 ```bash
 temporal task-queue describe --task-queue order-support-shipping \
-  --select-build-id order-support-shipping:1.0.0
+  --select-build-id order-support-shipping:2.0.0
 ```
 
 **Rolling out code changes.** Re-run `./bin/create-runtime.sh`. The server invokes each runtime's
-`DEFAULT` endpoint, which serves the latest version. Build ID `1.0.0` then means "whatever was
+`DEFAULT` endpoint, which serves the latest version. The build ID then means "whatever was
 deployed last", so a workflow change can break running sessions (they're PINNED). Start new
 sessions after a deploy.
+
+**Redeploying over the spike.** The first deploy of these agents replaces the spike's code
+(`SpikeConciergeAgent` / `SpikeShippingAgent` on the `spike-*` queues) and adds the `orders`
+runtime. Spike sessions still running can't continue on the new code, so terminate them. The
+spike's version `1.0.0` serves only the `spike-*` queues, so these agents use build ID `2.0.0`,
+which creates new versions that register the `order-support-*` queues. Re-run steps 2 to 4: the
+invoke role must cover the new `orders` runtime, and `create-worker-deployments.sh` creates
+version `2.0.0` for all three deployments.
+
+To show Temporal retrying on stage, set the shipping runtime's `CARRIER_FLAKE_RATE` (0 to 1) in
+`agentcore.json` and redeploy; `track_shipment` then fails at that rate.
 
 ## Development
 
@@ -277,5 +350,12 @@ uv run temporal-agent-harness schema orders.workflow:OrdersAgentWorkflow \
     `../docs/research/agent-kit-issue-subagent-turn-holds-parent-worker.md`.
   - A subagent signals its parent after every message it handles. So messaging a nested specialist
     directly in the UI also invokes the concierge briefly, which ignores that reply.
+- **An open session keeps its Worker running.** The UI keeps checking a session's status while
+  the session is open in a visible tab, and each check wakes that agent's Worker. To see a runtime
+  scale to zero, close the session's tab or switch to another one. See gap 2 in
+  `../docs/research/agent-kit-serverless-gaps.md`.
+- **The UI timeline and a reused subagent.** When the Concierge reuses a specialist on a later
+  prompt, the timeline may not show the specialist's actions, though the log does. Reload the page.
+  See gap 11 in `../docs/research/agent-kit-serverless-gaps.md`.
 - **Large payloads.** All Workers turn off the harness's large-payload offload, locally too. The
   default would write to the runtime's ephemeral disk, which the local session manager can't read.

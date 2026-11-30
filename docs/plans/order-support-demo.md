@@ -159,9 +159,14 @@ acted on before, the amount and the limit.
   activity, which escalates the call. Model: `ORDER_JUDGE_MODEL_ID`, defaulting to
   `BEDROCK_MODEL_ID`. It's registered on both specialist Workers. Tests swap in a deterministic
   fake judge.
-- **As a subagent:** the Concierge's messages are part of the specialist's history, so they count
-  as "what's being discussed". At most they make a link `claimed`, never `linked`, because only
-  tool results can do that.
+- **As a subagent:** the judge also reads the customer's whole conversation with the Concierge
+  (`concierge_conversation`), which the Concierge sends the specialist before each message
+  (`subagent_signals.py`, from the Concierge's live OpenAI conversation, `concierge/transcript.py`).
+  That conversation decides which order is being discussed. Everything in it is a message,
+  including another specialist's reply, so at most it makes a link `claimed`, never `linked`.
+  - Fixed 2026-11-29. Before, a specialist saw only the messages it was sent. Asking about 1028
+    (Shipping) and then refunding 1042 started Orders on 1042 alone, so the judge took 1042 as the
+    discussed order and escalated instead of rejecting.
 
 ### Same hook as Dogwood
 
@@ -272,8 +277,23 @@ Each stage ends with something that runs and can be shown.
    - Redeploy, then create versions for the renamed workflow types on all three deployments.
    - Add the Orders queue to `agent_status/agents.toml`.
    - Verify scaling to zero while an approval is open.
+
+   **Status (2026-11-24): prepared; deploys are the user's.**
+   - `agentcore.json` has all three runtimes. `bedrock-policy.json` isn't needed: the execution
+     role that `agentcore deploy` creates already allows `bedrock:InvokeModel*`, which covers the
+     specialists and the judge's Converse calls.
+   - Shipping has `CARRIER_FLAKE_RATE` (0).
+   - `agent_status/agents.toml` lists the three `order-support-*` queues.
+   - The README has redeploy notes: terminate spike sessions, then re-run the invoke role and
+     Worker Deployment steps.
+   - Build ID is `2.0.0` for all three (corrected 2026-11-24). Keeping `1.0.0` left new
+     sessions stuck: the spike's version `1.0.0` was registered only for the `spike-*` queues.
+     Updating an existing version's compute config doesn't invoke the runtime, so no Worker
+     registered the `order-support-*` queues, and the server had nothing to invoke for them. Only
+     creating a version invokes the runtime and registers its queues.
 5. **Docs.**
-   - `order_support/README.md`: setup, local processes, demo script.
+   - `order_support/README.md`: setup, local processes, demo script. (The demo script section
+     was added 2026-11-24, during stage 4.)
    - The research note's open item.
    - The top-level `README.md` example table.
 

@@ -79,8 +79,13 @@ class SpecialistAgent:
             stream=WorkflowStream(),
             approval_policy_default=ToolApprovalPolicy.auto_mode(pre_approve_inherently_safe=True),
             auto_approval_criteria_default=ORDER_RULES_CRITERIA,
-            # Reads the conversation as it is when each call is judged.
-            auto_mode_evaluator=history_evaluator(lambda: self._agent.messages, judge_in_activity),
+            # Reads the conversation as it is when each call is judged: this agent's own, and the
+            # concierge's, when a concierge asked it (subagent_signals.py sends it).
+            auto_mode_evaluator=history_evaluator(
+                lambda: self._agent.messages,
+                judge_in_activity,
+                lambda: self._runner.parent_conversation,
+            ),
         )
         self._agent = harness_strands_agent(
             self._runner,
