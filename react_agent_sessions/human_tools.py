@@ -5,7 +5,7 @@
 # the tool's output schema (the client's result is validated against it), mirroring
 # tool_activities.py. A stringized annotation would break that resolution.
 
-from temporal_agent_harness.harness import agent
+from temporal_agent_kit import agent
 
 
 @agent.callback_tool_defn(inherently_safe=True)

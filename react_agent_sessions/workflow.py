@@ -1,4 +1,4 @@
-# ABOUTME: The ReAct agent workflow: an OpenAI Agents SDK agent on temporal-agent-harness.
+# ABOUTME: The ReAct agent workflow: an OpenAI Agents SDK agent on temporal-agent-kit.
 # Chains weather/geo/IP activity tools and an ask_user callback tool until it can answer.
 
 """The ReAct agent: a multi-tool OpenAI Agents SDK agent on the harness.
@@ -35,17 +35,15 @@ from temporalio.contrib.workflow_streams import WorkflowStream
 with workflow.unsafe.imports_passed_through():
     from agents import Agent as OpenAIAgent
     from agents import Runner, TResponseInputItem
-    from temporal_agent_harness.ai_sdks.openai_agents_harness import (
-        as_openai_agent_tools,
-    )
-    from temporal_agent_harness.harness import agent
-    from temporal_agent_harness.harness.agent_protocol import (
+    from temporal_agent_kit import agent
+    from temporal_agent_kit.agent_protocol import (
         AgentConfig,
         TextMessage,
         TextReply,
         ToolApprovalPolicy,
     )
-    from temporal_agent_harness.harness.agent_workflow import AgentWorkflowRunner
+    from temporal_agent_kit.agent_workflow import AgentWorkflowRunner
+    from temporal_agent_kit.ai_sdks.openai_agents import as_openai_agent_tools
 
     from human_tools import HUMAN_TOOLS
     from tool_activities import ALL_TOOLS

@@ -1,5 +1,5 @@
 # ABOUTME: Terminal client for the ReAct agent: pick a session, answer pending ask_user questions, chat.
-# Talks only to the locally run harness HTTP server (temporal-agent-harness serve).
+# Talks only to the locally run Agent Kit HTTP server (temporal-agent-kit serve).
 
 """A terminal client for the ReAct agent: discover sessions, answer pending ask_user questions, chat.
 

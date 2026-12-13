@@ -1,6 +1,6 @@
 # ReAct Agent on Bedrock AgentCore, with activity sessions
 
-The [temporal-agent-harness](https://github.com/temporal-community/temporal-agent-harness) ReAct
+The [Temporal Agent Kit](https://github.com/temporal-community/temporal-agent-kit) ReAct
 agent (OpenAI Agents SDK), with its Temporal Worker running as a
 [Temporal Serverless Worker](https://docs.temporal.io/serverless-workers) on
 [Amazon Bedrock AgentCore Runtime](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime.html),
@@ -47,7 +47,7 @@ With sessions:
 
 The interceptor does the same thing as the `session_options=` argument of upstream
 `temporalio-openai-agents` (ai-integrations `feature/activity-sessions`). That plugin isn't used
-here. This project keeps the harness's vendored OpenAI Agents plugin, whose streaming hooks feed
+here. This project keeps the Agent Kit's vendored OpenAI Agents plugin, whose streaming hooks feed
 the web UI and whose MCP wrapper puts MCP tools under harness approval. See
 `../docs/plans/react-agent-sessions-on-agentcore.md`.
 
@@ -56,11 +56,10 @@ the web UI and whose MCP wrapper puts MCP tools under harness approval. See
 | Component | Where it runs |
 |---|---|
 | `ReactAgent` workflow, model activities, tool activities | AgentCore Runtime (`agentcore_worker.py`), started on demand by the Temporal server |
-| Session manager (`temporal-agent-harness session-manager`) | Your machine |
-| Web UI + HTTP API (`temporal-agent-harness serve agents.toml`) | Your machine |
+| Web UI + HTTP API (`temporal-agent-kit serve agents.toml`) | Your machine |
 | Terminal client (`client.py`), needed to answer `ask_user` | Your machine |
 
-The local session manager starts each agent session as a child workflow on the
+The local server (`serve`) starts each agent session as a workflow on the
 `react-agent-sessions` task queue. The Worker Deployment `react-agent-sessions-python` routes that
 queue to the AgentCore runtime.
 
@@ -158,7 +157,7 @@ and the build scratch directory (over 1 GB) kept in here would end up in the run
 **How `pyproject.toml` finds them.** Through `override-dependencies` entries, one per platform:
 `temporalio @ file://${PROJECT_ROOT}/../prerelease/wheels/… ; sys_platform == '…'`.
 
-- An override is needed because temporal-agent-harness declares `temporalio>=1.35.0`.
+- An override is needed because temporal-agent-kit declares `temporalio>=1.35.0`.
 - A `[tool.uv.sources]` path source isn't enough. In `uv pip install`, an override drops the path
   source, and you get PyPI's temporalio instead.
 - The URL form works for `uv lock` / `uv sync`, and for the install `agentcore deploy` runs:
@@ -250,19 +249,21 @@ at a pinned endpoint. `agentcore.json` defines a `temporal` endpoint, pinned to
 
 The Temporal server assumes this role to invoke the runtime. The role only trusts the IAM roles
 that your Temporal environment's Serverless Worker invoker runs as, and those differ per
-environment:
+environment. No command looks them up, so set `TEMPORAL_INVOKER_ROLE_ARNS` (comma-separated) as
+follows:
 
-| Temporal environment | `TEMPORAL_INVOKER_ROLE_ARNS` |
-|---|---|
-| Staging cell (`*.tmprl-test.cloud`) | `arn:aws:iam::031568301006:role/wci-lambda-invoke,arn:aws:iam::815250390068:role/wci-lambda-invoke` |
-| Temporal Cloud production (`*.tmprl.cloud`) | Leave unset; the template's default |
+- **Temporal Cloud production:** leave it unset. The template then trusts the same principals as
+  Temporal's
+  [official AgentCore role template](https://docs.temporal.io/files/temporal-cloud-serverless-worker-agentcore-role.yaml).
+- **Self-hosted Temporal:** the ARN of the IAM role or user the Temporal Service runs as. Run
+  `aws sts get-caller-identity` in the server's environment to find it.
+- **Any other Temporal environment:** ask whoever runs it for its invoker role ARNs.
 
-For another environment, ask whoever runs it for its invoker role ARNs. If the role doesn't trust
-the right ones, `temporal worker deployment create-version` fails with an auth error, or the server
-never invokes the runtime.
+If the role doesn't trust the right ones, `temporal worker deployment create-version` fails with an
+auth error, or the server never invokes the runtime.
 
 ```bash
-export TEMPORAL_INVOKER_ROLE_ARNS="arn:aws:iam::031568301006:role/wci-lambda-invoke,arn:aws:iam::815250390068:role/wci-lambda-invoke"
+export TEMPORAL_INVOKER_ROLE_ARNS=   # see above; empty for Temporal Cloud production
 export EXTERNAL_ID=$(uuidgen)
 ./bin/mk-invoke-role.sh react-agent-sessions-invoke "$EXTERNAL_ID" "${RUNTIME_ARN}*" "$TEMPORAL_INVOKER_ROLE_ARNS"
 
@@ -312,18 +313,18 @@ flags.
 
 ### 6. Run the local pieces
 
-The harness CLI reads the same `TEMPORAL_ADDRESS` / `TEMPORAL_NAMESPACE` / `TEMPORAL_API_KEY`, or a
+The Agent Kit CLI reads the same `TEMPORAL_ADDRESS` / `TEMPORAL_NAMESPACE` / `TEMPORAL_API_KEY`, or a
 `temporal.toml` profile. Run each of these in its own terminal:
 
 ```bash
-uv run temporal-agent-harness session-manager
-uv run temporal-agent-harness serve agents.toml --port 8000
+uv run temporal-agent-kit serve agents.toml --port 8000
 uv run python client.py
 ```
 
 Open http://localhost:8000 and pick **Weather Assistant**, or use the terminal client.
-For now, use the agent kit's UI on :5173 instead; see
-[Running the UI from the agent kit (temporary)](#running-the-ui-from-the-agent-kit-temporary).
+`serve` registers the agents in `agents.toml` as it starts, and its registry persists across
+restarts: starting it with fewer files doesn't remove agents. Use
+`uv run temporal-agent-kit agents list|retire|delete` for that.
 Try *"What's the weather in Tokyo?"*, which chains the tools. Then try *"What's the weather?"*. It's
 ambiguous, so the agent calls `ask_user`, and only the terminal client can answer it.
 
@@ -371,7 +372,7 @@ uv run pytest
 If you change the agent's handlers, regenerate the schema. A test fails until you do.
 
 ```bash
-uv run temporal-agent-harness schema workflow:ReactAgentWorkflow -o ReactAgent.schema.json
+uv run temporal-agent-kit schema workflow:ReactAgentWorkflow -o ReactAgent.schema.json
 ```
 
 To run the Worker locally, use a server that supports worker sessions. Leave `REACT_AGENT_SECRET_ID`
@@ -388,18 +389,24 @@ OPENAI_API_KEY=... uv run python -c 'import asyncio, agentcore_worker as w; asyn
   AgentCore session ends. Your answer triggers a new invoke, which gets a new AgentCore session ID
   and so a new single-session Worker. The workflow has to move to that Worker. Verify this on
   the first deploy.
-- **Subagents.** A `SingleSessionAdmission` Worker serves exactly one workflow. A harness subagent
+- **Subagents.** A `SingleSessionAdmission` Worker serves exactly one workflow. An Agent Kit subagent
   (a child workflow) on the same task queue therefore needs its own invoke and Worker.
 - **Fixed activity slots.** Session Workers need a fixed-size activity slot supplier, hence
   `max_concurrent_activities=ACTIVITY_SLOTS`.
-- **Large payloads.** The Worker turns off the harness's large-payload offload. The default would
-  write to the runtime's ephemeral disk, which the local session manager can't read. A payload over
-  Temporal's size limit fails loudly instead. If you need offload, use the harness's S3 storage on
+- **Large payloads.** The Worker turns off the Agent Kit's large-payload offload. The default would
+  write to the runtime's ephemeral disk, which the local server can't read. A payload over
+  Temporal's size limit fails loudly instead. If you need offload, use the Agent Kit's S3 storage on
   every Worker, server and client.
 - **`ActivityTracker`** is duplicated across this repo's examples on purpose. Each example is
   zipped and deployed on its own.
 
 ## Running the UI from the agent kit (temporary)
+
+**This agent no longer needs this section:** it's on `temporal-agent-kit` 0.16.0, whose built-in
+UI on :8000 starts sessions with no Worker polling (see "Run the local pieces" above). It's kept
+for the combined demo, which runs `serve` from `order_support`, still on `temporal-agent-harness`
+0.11.0. Until `order_support` is upgraded too (`../docs/plans/agent-kit-upgrade.md`, step 2), the
+combined demo is untested: a 0.11 server may not read the events this agent's 0.16 Worker writes.
 
 The UI built into `temporal-agent-harness` 0.11.0 refuses to start a session when no Worker is
 polling the agent's task queue. For a serverless Worker that scales to zero, that is the normal

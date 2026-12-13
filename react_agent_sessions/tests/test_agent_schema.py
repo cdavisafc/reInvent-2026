@@ -14,7 +14,7 @@ def _export_schema() -> dict:
         [
             sys.executable,
             "-m",
-            "temporal_agent_harness.web.cli",
+            "temporal_agent_kit.web.cli",
             "schema",
             "workflow:ReactAgentWorkflow",
         ],

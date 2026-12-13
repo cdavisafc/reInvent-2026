@@ -9,7 +9,7 @@ of going through task-queue matching to whichever Worker polls next.
 
 The interceptor does what upstream ``temporalio-openai-agents``' ``session_options=``
 argument does (ai-integrations ``feature/activity-sessions``,
-``_activity_session_interceptor.py``). This project keeps temporal-agent-harness's vendored
+``_activity_session_interceptor.py``). This project keeps temporal-agent-kit's vendored
 OpenAI Agents plugin, which has no such argument, so the behavior lives here instead.
 """
 

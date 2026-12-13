@@ -20,7 +20,7 @@ parks on ``ask_user``, nothing is in flight: the Worker drains, and Temporal Clo
 runtime again when the user's answer arrives.
 
 Plugin wiring is the harness streaming path (see the harness react_agent example): the OpenAI
-plugin's ``stream_to_provider`` + ``harness_observer_factory`` hooks route streamed model events
+plugin's ``stream_to_provider`` + ``kit_observer_factory`` hooks route streamed model events
 into the live turn stream; the harness plugin is listed last so its data converter layers on top.
 
 Activity sessions (experimental; unreleased temporalio build, see ../prerelease/build-local-wheels.sh): every
@@ -51,15 +51,13 @@ from datetime import timedelta
 
 import boto3
 from bedrock_agentcore.runtime import BedrockAgentCoreApp
-from temporal_agent_harness.ai_sdks.openai_agents import (
+from temporal_agent_kit.ai_sdks.openai_agents import (
     ModelActivityParameters,
     OpenAIAgentsPlugin,
-)
-from temporal_agent_harness.ai_sdks.openai_agents_harness import (
-    harness_observer_factory,
+    kit_observer_factory,
     stream_to_provider,
 )
-from temporal_agent_harness.plugin import AgentHarnessPlugin
+from temporal_agent_kit.plugin import AgentKitPlugin
 from temporalio.client import Client
 from temporalio.common import VersioningBehavior
 from temporalio.runtime import Runtime, TelemetryConfig
@@ -169,7 +167,7 @@ def _openai_agents_plugin() -> OpenAIAgentsPlugin:
             # workflow history than the source example's 50ms.
             streaming_batch_interval=timedelta(milliseconds=250),
         ),
-        observer_factory=harness_observer_factory,
+        observer_factory=kit_observer_factory,
     )
 
 
@@ -220,7 +218,7 @@ async def run_worker(session_id: str | None) -> None:
             # bodies and skips ask_user (a callback tool with no worker-side body). Offload is
             # off: the harness default writes to local disk, which is ephemeral here and
             # unreadable by the locally run server — an oversized payload should fail loudly.
-            AgentHarnessPlugin(
+            AgentKitPlugin(
                 tools=[*ALL_TOOLS, *HUMAN_TOOLS], large_payload_offload=None
             ),
         ],

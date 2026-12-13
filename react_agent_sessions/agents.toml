@@ -1,5 +1,5 @@
 # ABOUTME: Harness registry entry that makes the ReAct agent selectable in the shared web UI.
-# Read by `temporal-agent-harness serve agents.toml`; regenerate the schema with the command in README.md.
+# Read by `temporal-agent-kit serve agents.toml`; regenerate the schema with the command in README.md.
 
 [[agents]]
 key = "react-agent-sessions"
