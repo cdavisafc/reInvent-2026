@@ -1,8 +1,0 @@
-[
-  {
-    "name": "default",
-    "description": "Replace with the AWS account and region to deploy the runtime into",
-    "account": "269172689222",
-    "region": "us-west-2"
-  }
-]
