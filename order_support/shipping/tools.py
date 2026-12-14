@@ -8,7 +8,7 @@ import random
 from collections.abc import Callable
 from datetime import date, timedelta
 
-from temporal_agent_harness.harness import agent
+from temporal_agent_kit import agent
 from temporalio.workflow import ActivityConfig
 
 import store

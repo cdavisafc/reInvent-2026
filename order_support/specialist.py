@@ -18,15 +18,15 @@ from collections.abc import Callable
 from datetime import timedelta
 from typing import Any
 
-from temporal_agent_harness.ai_sdks.strands_agents_harness import (
-    as_strands_tools,
-    harness_strands_agent,
-)
-from temporal_agent_harness.harness.agent_protocol import (
+from temporal_agent_kit.agent_protocol import (
     AgentConfig,
     TextMessage,
     TextReply,
     ToolApprovalPolicy,
+)
+from temporal_agent_kit.ai_sdks.strands_agents import (
+    as_strands_tools,
+    kit_strands_agent,
 )
 from temporalio import workflow
 from temporalio.common import RetryPolicy
@@ -87,7 +87,7 @@ class SpecialistAgent:
                 lambda: self._runner.parent_conversation,
             ),
         )
-        self._agent = harness_strands_agent(
+        self._agent = kit_strands_agent(
             self._runner,
             model=MODEL,
             start_to_close_timeout=model_timeout,

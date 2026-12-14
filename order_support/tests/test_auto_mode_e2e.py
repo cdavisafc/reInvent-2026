@@ -17,7 +17,7 @@ from typing import Any, ClassVar
 
 from strands.models import Model as StrandsModel
 from strands.types.streaming import StreamEvent
-from temporal_agent_harness.harness.agent_protocol import (
+from temporal_agent_kit.agent_protocol import (
     SEND_AGENT_MESSAGE_UPDATE,
     TOOL_APPROVAL_UPDATE,
     AgentConfig,

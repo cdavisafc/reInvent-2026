@@ -32,7 +32,7 @@ from enum import StrEnum
 from typing import Any
 
 from pydantic import BaseModel
-from temporal_agent_harness.harness.agent_protocol import (
+from temporal_agent_kit.agent_protocol import (
     AutoApprovalContext,
     AutoApprovalCriteria,
     AutoApprovalCriteriaSet,

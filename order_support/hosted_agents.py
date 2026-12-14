@@ -10,19 +10,19 @@ from agents import ModelProvider
 from botocore.config import Config as BotocoreConfig
 from strands.models import Model as StrandsModel
 from strands.models.bedrock import BedrockModel
-from temporal_agent_harness.ai_sdks.openai_agents import (
+from temporal_agent_kit.ai_sdks.openai_agents import (
     ModelActivityParameters,
     OpenAIAgentsPlugin,
+    stream_to_provider,
 )
-from temporal_agent_harness.ai_sdks.openai_agents_harness import (
-    harness_observer_factory as openai_observer_factory,
+from temporal_agent_kit.ai_sdks.openai_agents import (
+    kit_observer_factory as openai_observer_factory,
 )
-from temporal_agent_harness.ai_sdks.openai_agents_harness import stream_to_provider
-from temporal_agent_harness.ai_sdks.strands_agents import StrandsPlugin
-from temporal_agent_harness.ai_sdks.strands_agents_harness import (
-    harness_observer_factory as strands_observer_factory,
+from temporal_agent_kit.ai_sdks.strands_agents import StrandsPlugin
+from temporal_agent_kit.ai_sdks.strands_agents import (
+    kit_observer_factory as strands_observer_factory,
 )
-from temporal_agent_harness.plugin import AgentHarnessPlugin
+from temporal_agent_kit.plugin import AgentKitPlugin
 from temporalio.client import Plugin
 from temporalio.plugin import SimplePlugin
 from temporalio.worker.workflow_sandbox import (
@@ -59,10 +59,10 @@ class HostedAgent:
     secret_keys: tuple[str, ...]
 
 
-def _harness_plugin(tools: list) -> AgentHarnessPlugin:
+def _harness_plugin(tools: list) -> AgentKitPlugin:
     # Offload is off: the harness default writes to local disk, which is ephemeral on AgentCore
     # and unreadable by the locally run server. An oversized payload should fail loudly.
-    return AgentHarnessPlugin(tools=tools, large_payload_offload=None)
+    return AgentKitPlugin(tools=tools, large_payload_offload=None)
 
 
 def concierge_plugins(model_provider: ModelProvider | None = None) -> list[Plugin]:

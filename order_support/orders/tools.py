@@ -6,7 +6,7 @@
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
-from temporal_agent_harness.harness import agent
+from temporal_agent_kit import agent
 from temporalio.workflow import ActivityConfig
 
 import store

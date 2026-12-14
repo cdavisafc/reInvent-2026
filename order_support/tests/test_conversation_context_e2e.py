@@ -14,14 +14,14 @@ from typing import Any, ClassVar
 
 from agents import Model, ModelResponse
 from openai.types.responses import Response, ResponseCompletedEvent
-from temporal_agent_harness.ai_sdks.openai_agents.testing import (
-    ResponseBuilders,
-    TestModelProvider,
-)
-from temporal_agent_harness.harness.agent_protocol import (
+from temporal_agent_kit.agent_protocol import (
     AgentConfig,
     AgentEventType,
     AutoApprovalVerdict,
+)
+from temporal_agent_kit.ai_sdks.openai_agents.testing import (
+    ResponseBuilders,
+    TestModelProvider,
 )
 from temporalio import activity
 from temporalio.client import Client

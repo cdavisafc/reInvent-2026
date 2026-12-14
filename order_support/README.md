@@ -1,8 +1,8 @@
-# Order support: harness agents on Bedrock AgentCore, with subagents
+# Order support: Agent Kit agents on Bedrock AgentCore, with subagents
 
 A concierge built on the OpenAI Agents SDK hands work to two specialists built on Strands (Claude on
 Bedrock): **Shipping** and **Orders & Refunds**. Each agent is a
-[temporal-agent-harness](https://github.com/temporal-community/temporal-agent-harness) workflow on
+[Temporal Agent Kit](https://github.com/temporal-community/temporal-agent-kit) workflow on
 its own task queue. Each one's Temporal Worker runs as a
 [Temporal Serverless Worker](https://docs.temporal.io/serverless-workers) on its own
 [Amazon Bedrock AgentCore Runtime](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime.html),
@@ -21,9 +21,9 @@ with **activity sessions** (a prerelease Temporal feature).
 | `ConciergeAgent` (OpenAI Agents SDK, `gpt-5.6-luna`) | `order-support-concierge` | AgentCore runtime `concierge`, Worker Deployment `order-support-concierge` |
 | `ShippingAgent` (Strands, Claude Opus 5.5 on Bedrock) | `order-support-shipping` | AgentCore runtime `shipping`, Worker Deployment `order-support-shipping` |
 | `OrdersAgent` (Strands, Claude Opus 5.5 on Bedrock) | `order-support-orders` | AgentCore runtime `orders`, Worker Deployment `order-support-orders` |
-| Session manager, web UI + HTTP API (`temporal-agent-harness session-manager` / `serve`) | | Your machine |
+| Web UI + HTTP API (`temporal-agent-kit serve`) | | Your machine |
 
-The concierge calls each specialist as a harness subagent (`agent.subagent_toolset`), which starts
+The concierge calls each specialist as an Agent Kit subagent (`agent.subagent_toolset`), which starts
 it as a child workflow on the specialist's queue. Because that's a different Worker Deployment, the
 Temporal server invokes the specialist's runtime separately, and the child runs in its own microVM.
 A question for one domain goes to that specialist only; a request that spans both (such as "Order
@@ -61,7 +61,7 @@ judged. Every decision appears in the agent's event history: `tool_approval_requ
 `auto_approval_evaluation_started` / `auto_approval_evaluation_ended` (evaluator `order-rules`,
 its verdict and reason, and `details` with the judge's relation, discussed order and evidence, the
 requested order, whether it was acted on before, and the amount), then `tool_approval_resolved`.
-If the judge fails (for example, Bedrock is down), the harness publishes
+If the judge fails (for example, Bedrock is down), the Agent Kit publishes
 `auto_approval_evaluation_error` and the call waits for you.
 
 Try it on the Shipping specialist: "Where is order 1028?" (lost, reissued as order 1077), then
@@ -133,9 +133,9 @@ has maya.chen@example.com ordered?" to Orders only, and "Can I return order 1003
 | `shipping/tools.py`, `orders/tools.py`, `human_tools.py` | The agents' tools |
 | `store.py` | Mock Acme Outfitters data (6 customers, 13 orders, one lost order reissued under a new number) and the return, refund and expedite rules |
 | `contracts.py` | The stub classes the concierge reflects on to call the specialists |
-| `keyword_tools.py` | Workaround for a harness bug in `subagent_toolset` (see the research note) |
+| `keyword_tools.py` | Workaround for an Agent Kit bug in `subagent_toolset` (see the research note) |
 | `subagent_signals.py` | Local fix: the concierge waits for a subagent's reply signal in its workflow instead of in an activity, so its Worker can drain (see Notes) |
-| `agents.toml`, `schemas/` | Harness registry for the web UI, and the schemas it points at |
+| `agents.toml`, `schemas/` | Agent Kit registry for the web UI, and the schemas it points at |
 | `activity_sessions.py` | `session_config_for()` and `ActivitySessionInterceptor` |
 | `runtime_secrets.py` | Loads the API keys from Secrets Manager when a Worker starts |
 | `session_heartbeat.py` | The AgentCore session's liveness heartbeat, written to the shared table in `../agent_status/` (a copy of `../react_agent_sessions/session_heartbeat.py`) |
@@ -168,21 +168,20 @@ credentials and `AWS_REGION` exported, run each in its own terminal:
 
 ```bash
 uv run python local_worker.py                                  # all three Workers, sessions on
-uv run temporal-agent-harness session-manager
-uv run temporal-agent-harness serve agents.toml --port 8000
+uv run temporal-agent-kit serve agents.toml --port 8000
 ```
 
 Set `CARRIER_FLAKE_RATE` (0 to 1) on the Worker to make `track_shipment` fail at that rate, to
 show Temporal retrying it.
 
-Then use the agent kit's UI on :5173 (see `../react_agent_sessions/README.md`).
+Then open http://localhost:8000.
 
 To list the ReAct agent in the same UI, pass both registries to `serve`; see
 [Running the demo with every agent](../README.md#running-the-demo-with-every-agent).
 
-`serve` keeps its agent list in the running `session-manager` workflow. After changing
-`agents.toml`, run `temporal workflow terminate --workflow-id session-manager` (this ends
-running agent sessions too), then restart `serve`.
+`serve` registers the agents in the `agents.toml` files it's given as it starts, and its registry
+persists across restarts: starting it with fewer files doesn't remove agents. Use
+`uv run temporal-agent-kit agents list|retire|delete` for that.
 
 ## Deploy to AgentCore
 
@@ -229,12 +228,13 @@ one, also run `uv lock --no-cache --upgrade-package temporalio && uv sync` here,
 
 ### 3. Create the invoke role
 
-One role covers all three runtimes. The invoker ARNs below are the staging cell's; see
-`../react_agent_sessions/README.md#4-create-the-invoke-role` for other environments.
+One role covers all three runtimes. `TEMPORAL_INVOKER_ROLE_ARNS` depends on your Temporal
+environment (empty for Temporal Cloud production); see
+`../react_agent_sessions/README.md#4-create-the-invoke-role`.
 
 ```bash
 export AWS_REGION=$(python3 -c 'import json; print(json.load(open("agentcore/aws-targets.json"))[0]["region"])')
-export TEMPORAL_INVOKER_ROLE_ARNS="arn:aws:iam::031568301006:role/wci-lambda-invoke,arn:aws:iam::815250390068:role/wci-lambda-invoke"
+export TEMPORAL_INVOKER_ROLE_ARNS=   # see above; empty for Temporal Cloud production
 export EXTERNAL_ID=$(uuidgen)
 RUNTIME_ARNS=$(./bin/runtime-arns.sh | awk -F'\t' '{ printf "%s%s*", sep, $2; sep = "," }')
 ./bin/mk-invoke-role.sh order-support-invoke "$EXTERNAL_ID" "$RUNTIME_ARNS" "$TEMPORAL_INVOKER_ROLE_ARNS"
@@ -274,24 +274,15 @@ exported, run each of these in its own terminal, starting from the repo root:
 
 | Terminal | Command | Port |
 |---|---|---|
-| Session manager | `cd order_support && uv run temporal-agent-harness session-manager` | none |
-| HTTP API | `cd order_support && uv run temporal-agent-harness serve agents.toml --port 8000` | 8000 |
-| UI | `cd temporal-agent-kit/typescript/apps/ui && pnpm dev` | 5173 |
+| Web UI + HTTP API | `cd order_support && uv run temporal-agent-kit serve agents.toml --port 8000` | 8000 |
 | Status page (optional) | `cd agent_status && uv run python status_page.py` | 8100 |
 | Runtime logs (optional, one per agent) | `cd order_support && agentcore logs runtime --name <concierge\|shipping\|orders> --qualifier DEFAULT --tail` | none |
 
-Open **http://127.0.0.1:5173**, not :8000. The UI built into `serve` won't start a session when no
-Worker is polling, and on AgentCore that's the resting state. `serve` is there only for the `/api`
-endpoints the :5173 UI calls. The UI's one-time setup (pnpm) is in
-`../react_agent_sessions/README.md#running-the-ui-from-the-agent-kit-temporary`. The New session
-dialog still warns that no Worker is polling; ignore it. Start new sessions, and follow the
-[Demo script](#demo-script).
+Open http://localhost:8000. Start new sessions, and follow the [Demo script](#demo-script).
 
 To list the ReAct weather agent in the same UI, pass both registries to `serve`
 (`serve ../react_agent_sessions/agents.toml agents.toml --port 8000`); see
-[Running the demo with every agent](../README.md#running-the-demo-with-every-agent). After changing
-the registries `serve` is given, terminate the `session-manager` workflow first (see
-[Run locally](#run-locally)).
+[Running the demo with every agent](../README.md#running-the-demo-with-every-agent).
 
 In a runtime's logs, each Worker logs `<agent> polling <queue> as <deployment>/<build> (session
 <id>)` when it starts. The [status page](../agent_status/README.md) shows each agent's sessions
@@ -331,11 +322,11 @@ uv run ruff check .
 If you change an agent's handlers, regenerate its schema:
 
 ```bash
-uv run temporal-agent-harness schema concierge.workflow:ConciergeAgentWorkflow \
+uv run temporal-agent-kit schema concierge.workflow:ConciergeAgentWorkflow \
   -o schemas/ConciergeAgent.schema.json
-uv run temporal-agent-harness schema shipping.workflow:ShippingAgentWorkflow \
+uv run temporal-agent-kit schema shipping.workflow:ShippingAgentWorkflow \
   -o schemas/ShippingAgent.schema.json
-uv run temporal-agent-harness schema orders.workflow:OrdersAgentWorkflow \
+uv run temporal-agent-kit schema orders.workflow:OrdersAgentWorkflow \
   -o schemas/OrdersAgent.schema.json
 ```
 
@@ -345,7 +336,7 @@ uv run temporal-agent-harness schema orders.workflow:OrdersAgentWorkflow \
   on a refund over $100), neither Worker has anything in flight, so both drain after
   `AGENTCORE_DEBOUNCE_SECONDS` and both microVMs end. The approval invokes the specialist's
   runtime. Its reply signal then invokes the concierge's, which finishes the answer. The concierge waits for that reply for up to 24 hours.
-  - This relies on `subagent_signals.py`, a local fix. The harness's own subagent turn holds an
+  - This relies on `subagent_signals.py`, a local fix. The Agent Kit's own subagent turn holds an
     activity open on the parent for the whole wait. The proposed upstream fix is in
     `../docs/research/agent-kit-issue-subagent-turn-holds-parent-worker.md`.
   - A subagent signals its parent after every message it handles. So messaging a nested specialist
@@ -357,5 +348,5 @@ uv run temporal-agent-harness schema orders.workflow:OrdersAgentWorkflow \
 - **The UI timeline and a reused subagent.** When the Concierge reuses a specialist on a later
   prompt, the timeline may not show the specialist's actions, though the log does. Reload the page.
   See gap 11 in `../docs/research/agent-kit-serverless-gaps.md`.
-- **Large payloads.** All Workers turn off the harness's large-payload offload, locally too. The
-  default would write to the runtime's ephemeral disk, which the local session manager can't read.
+- **Large payloads.** All Workers turn off the Agent Kit's large-payload offload, locally too. The
+  default would write to the runtime's ephemeral disk, which the local server can't read.

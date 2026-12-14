@@ -1,5 +1,5 @@
 # ABOUTME: Harness registry for the order-support demo, so the UI can start any of the three agents.
-# `uv run temporal-agent-harness serve agents.toml --port 8000` from order_support/.
+# `uv run temporal-agent-kit serve agents.toml --port 8000` from order_support/.
 
 [[agents]]
 key = "order-support-concierge"

@@ -33,11 +33,7 @@ from openai.types.responses import (
 )
 from strands.models import Model as StrandsModel
 from strands.types.streaming import StreamEvent
-from temporal_agent_harness.ai_sdks.openai_agents.testing import (
-    ResponseBuilders,
-    TestModelProvider,
-)
-from temporal_agent_harness.harness.agent_protocol import (
+from temporal_agent_kit.agent_protocol import (
     SEND_AGENT_MESSAGE_UPDATE,
     TOOL_APPROVAL_UPDATE,
     TURN_EVENTS_TOPIC,
@@ -49,6 +45,10 @@ from temporal_agent_harness.harness.agent_protocol import (
     AutoApprovalVerdict,
     TextReply,
     ToolApprovalDecision,
+)
+from temporal_agent_kit.ai_sdks.openai_agents.testing import (
+    ResponseBuilders,
+    TestModelProvider,
 )
 from temporalio.client import Client, WorkflowHandle
 from temporalio.contrib.workflow_streams import WorkflowStreamClient

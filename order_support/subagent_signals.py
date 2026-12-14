@@ -35,15 +35,15 @@ from datetime import timedelta
 from typing import Any, Literal
 
 from pydantic import BaseModel
-from temporal_agent_harness.harness.agent_client import (
+from temporal_agent_kit.agent_client import (
     AgentClient,
     MidTurnRejectedError,
 )
-from temporal_agent_harness.harness.agent_protocol import (
+from temporal_agent_kit.agent_protocol import (
     AgentMessageReply,
     SubagentMessageSent,
 )
-from temporal_agent_harness.harness.agent_workflow import AgentWorkflowRunner
+from temporal_agent_kit.agent_workflow import AgentWorkflowRunner
 from temporalio import activity, workflow
 from temporalio.client import WorkflowUpdateFailedError
 from temporalio.exceptions import ActivityError, ApplicationError, FailureError

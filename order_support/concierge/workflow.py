@@ -9,15 +9,15 @@ from temporalio.contrib.workflow_streams import WorkflowStream
 with workflow.unsafe.imports_passed_through():
     from agents import Agent as OpenAIAgent
     from agents import Runner, RunResultStreaming, TResponseInputItem
-    from temporal_agent_harness.ai_sdks.openai_agents_harness import (
-        as_openai_agent_tools,
-    )
-    from temporal_agent_harness.harness import agent
-    from temporal_agent_harness.harness.agent_protocol import (
+    from temporal_agent_kit import agent
+    from temporal_agent_kit.agent_protocol import (
         AgentConfig,
         TextMessage,
         TextReply,
         ToolApprovalPolicy,
+    )
+    from temporal_agent_kit.ai_sdks.openai_agents import (
+        as_openai_agent_tools,
     )
 
     from concierge.transcript import concierge_transcript

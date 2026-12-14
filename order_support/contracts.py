@@ -9,8 +9,8 @@ the same handler signatures and docstrings as the real workflow is all the conci
 ``@workflow.defn``. ``tests/test_contracts.py`` keeps each stub and its real workflow in step.
 """
 
-from temporal_agent_harness.harness import agent
-from temporal_agent_harness.harness.agent_protocol import TextMessage, TextReply
+from temporal_agent_kit import agent
+from temporal_agent_kit.agent_protocol import TextMessage, TextReply
 
 SHIPPING_WORKFLOW_TYPE = "ShippingAgent"
 SHIPPING_TASK_QUEUE = "order-support-shipping"

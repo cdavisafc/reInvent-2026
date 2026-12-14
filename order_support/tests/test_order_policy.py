@@ -4,7 +4,7 @@
 from decimal import Decimal
 
 import pytest
-from temporal_agent_harness.harness.agent_protocol import (
+from temporal_agent_kit.agent_protocol import (
     AutoApprovalContext,
     AutoApprovalVerdict,
 )

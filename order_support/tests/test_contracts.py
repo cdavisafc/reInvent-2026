@@ -6,7 +6,7 @@ import subprocess
 import sys
 
 import pytest
-from temporal_agent_harness.harness.agent_workflow import agent_handlers
+from temporal_agent_kit.agent_workflow import agent_handlers
 from temporalio import workflow
 
 from contracts import (

@@ -15,18 +15,18 @@ from typing import ClassVar
 
 from agents import Model, ModelResponse
 from openai.types.responses import Response, ResponseCompletedEvent
-from temporal_agent_harness.ai_sdks.openai_agents.testing import (
-    ResponseBuilders,
-    TestModelProvider,
-)
-from temporal_agent_harness.harness.agent_client import AgentClient
-from temporal_agent_harness.harness.agent_protocol import (
+from temporal_agent_kit.agent_client import AgentClient
+from temporal_agent_kit.agent_protocol import (
     SEND_AGENT_MESSAGE_UPDATE,
     AgentConfig,
     AgentEvent,
     AgentEventType,
     AgentMessage,
     AgentMessageReply,
+)
+from temporal_agent_kit.ai_sdks.openai_agents.testing import (
+    ResponseBuilders,
+    TestModelProvider,
 )
 from temporalio.client import Client
 
