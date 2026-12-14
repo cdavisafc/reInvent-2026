@@ -1,7 +1,7 @@
 # ABOUTME: Guards the openai SDK pin (<3.67): openai 3.67 added a media user message type that,
 # on the deployed runtime, wins the input-item union for plain-text user messages.
 
-import openai.types.responses as responses
+from openai.types import responses
 
 
 def test_input_items_have_no_media_user_message_type() -> None:

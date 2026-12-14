@@ -32,11 +32,12 @@ how sure we are, the workaround we use, and who would need to fix it.
 | 11 | The harness streams break with `openai>=3.9` | Observed | Harness |
 | 12 | Harness large-payload offload defaults to local disk | Observed | Harness |
 | 13 | AgentCore named endpoints are pinned to one runtime version | Observed | AgentCore / us |
-| 14 | CodeZip needs OpenTelemetry; the deploy error hides it | Observed | AgentCore CLI |
-| 15 | AgentCore Identity API keys can't work for Temporal-invoked runtimes | Confirmed (source) | AgentCore / WCI |
+| 14 | ~~CodeZip needs OpenTelemetry; the deploy error hides it~~ | ~~Observed~~ | ~~AgentCore CLI~~ |
+| 15 | AgentCore Identity credentials can't work for Temporal-invoked runtimes | Confirmed (source) | AgentCore / WCI |
 | 16 | Observability gaps: versioned pollers, identical identities, no session listing | Observed | Several |
 | 17 | "Failure exceeds size limit" hides the real error | Observed | SDK |
 | 18 | The Strands sample keeps the Temporal API key in plain text | Observed | Samples / us |
+| 19 | A drained Worker's microVM costs about what an idle Worker costs, and buys almost nothing | Confirmed (AWS pricing docs) / reasoning | Us (design) |
 
 ---
 
@@ -146,22 +147,60 @@ capacity away from real work.
 
 ### 6. A query must outlast sticky wait + cold start (~30s cap)
 **Confirmed (source); timing not yet measured.**
-- **No client deadline:** the Python SDK's `query()` defaults to `rpc_timeout=None`, and the
-  harness passes none.
+
+A query is a synchronous request/response that needs a Worker to answer it. It isn't written to
+history or to the backlog, so Temporal keeps nothing of a query that times out; recovering is up
+to the client, by retrying. The whole path to a woken Worker has to fit inside one RPC.
+
 - **The 30s cap:** the frontend's internal history client wraps the call in
   `DefaultTimeout = 30s` (`client/history/client.go`). When it expires, the caller gets
   `DeadlineExceeded: "query timed out before a worker could process it"`.
-- **How the 30s is spent:**
-  1. If the workflow was sticky, history first tries the sticky queue for the Worker's sticky
-     schedule-to-start timeout.
-  2. If that fails, it clears stickiness and sends the query to the normal queue. Only there
-     does the no-poller hook fire.
+- **A client deadline can't raise it.** The Python SDK's `query()` defaults to
+  `rpc_timeout=None`, and the harness passes none. A client `rpc_timeout` can only make the
+  wait shorter: the server gives up at about 30s regardless.
 
-**Impact:** if sticky wait + AgentCore cold start + Worker start (secrets, connect) exceeds
-about 30s, the first query fails even though it woke the Worker. This is probably the
-"UI hangs on an idle session" we saw early on.
+**How the 30s is spent on server `main`**, for a workflow whose Worker has drained:
 
-**Fix ideas:** an explicit `rpc_timeout` or one retry in clients of serverless agents.
+| Step | Rough cost |
+|---|---|
+| 1. Sticky attempt: history first tries the drained Worker's sticky queue | up to the Worker's `sticky_queue_schedule_to_start_timeout` (10s by default in Python; not checked against the SDK source) |
+| 2. History clears stickiness and sends the query to the normal queue; the no-poller hook fires only here, and only if no Worker polled in the last 5s | ~0 |
+| 3. Matching batches hook events to WCI | up to 500ms |
+| 4. WCI calls `InvokeAgentRuntime` | up to 5s (WCI's wait cap) |
+| 5. AgentCore starts a microVM | the cold start |
+| 6. Worker startup: secrets, connect, start polling | seconds |
+| 7. Worker polls, gets the query, replays the full history (a new Worker has no cache) | grows with history length |
+| 8. Query handler runs | ~0 |
+
+Steps 1, 3, 4 and 7 are protocol costs on top of the cold start itself. Step 1 can take a third
+of the budget before the invoke even starts, and step 7 grows as a conversation gets longer.
+If the SDK tells the server about a graceful shutdown, step 1 may be skipped in the normal
+drain case. Not verified.
+
+**With AgentCore single sessions** (server branch
+[`schoeff/agentcore-session-wci-hooks`](https://github.com/temporalio/temporal/tree/schoeff/agentcore-session-wci-hooks),
+unreleased), a workflow is bound to one AgentCore session, possibly across several microVMs:
+- The workflow keeps a stable sticky queue name (`SessionState.worker_queue`) when the Worker
+  process is replaced.
+- Queries for an exclusive-worker workflow go only to that queue, with **no fallback to the
+  normal queue**, and wait on the caller's deadline rather than the sticky schedule-to-start
+  timeout (`service/history/api/queryworkflow/api.go`).
+- The no-poller hook fires on that session queue and passes the session's
+  `WorkerStableIdentity`, "so hooks can wake that same worker"
+  (`service/matching/hooks/task_lifecycle_hooks.go`).
+
+So steps 1 and 2 go away, and the invoke starts from where the query is already waiting.
+Steps 3–8 and the ~30s cap still apply. Not checked: whether WCI uses the identity as the
+AgentCore `RuntimeSessionId`, and how session moves will work with queries (an open `TODO` in
+the branch).
+
+**Impact:** if the steps above add up to more than about 30s, the first query fails even
+though it woke the Worker. This is probably the "UI hangs on an idle session" we saw early on.
+
+**Fix idea:** clients of serverless agents should retry once after a short delay. The first
+query has already woken the Worker, so the retry most likely reaches a warm Worker with the
+history already replayed. The retry has to arrive before that Worker's idle timer drains it,
+since queries don't reset the debounce (see 8).
 
 ### 7. MicroVMs outlive their Worker
 **Observed.** An AgentCore session stays alive for `idleRuntimeSessionTimeout` *after* the
@@ -170,8 +209,10 @@ time is pure waste. Together with 9, this produced `ActiveSession` ≈ 28 for on
 users.
 
 **Workaround (us):** `idleRuntimeSessionTimeout: 60`, the minimum, set in
-`react_agent/agentcore/agentcore.json`. AgentCore counts the session as busy while the Worker
-polls and drains, so this only shortens the time after the Worker has finished.
+`react_agent/agentcore/agentcore.json`. We chose it for the demo as well as to save compute, so
+that sessions visibly end soon after their Worker drains. AgentCore counts the session as busy
+while the Worker polls and drains, so this only shortens the time after the Worker has
+finished. What that time costs is in 19.
 
 **Further option:** the Worker could end its own session after draining. That needs
 `stop_runtime_session` with its own session ID (from `RequestContext.session_id`), the runtime
@@ -298,20 +339,31 @@ hit non-determinism errors. Releases should use a new build ID with a pinned end
 `agentcore logs runtime --qualifier DEFAULT` or `--qualifier temporal` to match the endpoint
 Temporal invokes.
 
-### 14. CodeZip needs OpenTelemetry, and the deploy error hides it
-**Observed.** The runtime starts the entry point via `opentelemetry-instrument`. Without
+### 14. ~~CodeZip needs OpenTelemetry, and the deploy error hides it~~
+
+You need OTel (`aws-opentelemetry-distro`) in the dependencies, and the AgentCore docs are a bit
+confusing about it. This is an AgentCore thing, not ours.
+
+~~**Observed.** The runtime starts the entry point via `opentelemetry-instrument`. Without
 `aws-opentelemetry-distro`, runtime creation fails, and the CLI reports only
 `NoStack: CloudFormationStack object does not hold a stack`. The real error is in the
 CloudFormation stack events. The Strands sample only works because `strands-agents` pulls OTEL
-in transitively.
+in transitively.~~
 
-A side effect: the distro traces boto3 calls but not Temporal. So AgentCore traces show each
-Worker start as "invocation + Secrets Manager `GetSecretValue`".
+~~A side effect: the distro traces boto3 calls but not Temporal. So AgentCore traces show each
+Worker start as "invocation + Secrets Manager `GetSecretValue`".~~
 
-### 15. AgentCore Identity API keys can't work for Temporal-invoked runtimes
-**Confirmed (source, `bedrock-agentcore` SDK).** `requires_api_key` needs a workload access
-token. A runtime invoked with AWS SigV4 only gets one when the caller sends
-`X-Amzn-Bedrock-AgentCore-Runtime-User-Id`, and WCI doesn't send it.
+### 15. AgentCore Identity credentials can't work for Temporal-invoked runtimes
+AgentCore Identity mints an agent's credential token (the workload access token) when the runtime
+is invoked, from the end user named in that request. With Temporal, an invoke only starts a
+Worker and names no user, since user requests arrive later through the task queue, so the runtime
+gets no token and every Identity credential lookup fails (API keys, OAuth, acting as a user).
+
+**Confirmed (source, `bedrock-agentcore` SDK).** `requires_api_key`, `requires_access_token` (all
+OAuth flows) and `requires_wat` need a workload access token. A runtime invoked with AWS SigV4
+only gets one when the caller sends `X-Amzn-Bedrock-AgentCore-Runtime-User-Id`, and WCI doesn't
+send it. Unaffected: `requires_iam_access_token` (STS) and services the Worker calls with its
+execution role (Memory, Code Interpreter, Browser, Gateway with IAM inbound auth).
 
 **Workaround:** secrets come from Secrets Manager (`react_agent/runtime_secrets.py`).
 
@@ -344,6 +396,56 @@ nested cause.
 sample makes it easy to commit a key. **Our `strands_agent/agentcore/agentcore.json` still has
 one. Move it to Secrets Manager before the first commit.**
 
+## Cost
+
+### 19. A drained Worker's microVM costs about what an idle Worker costs, and buys almost nothing
+**Billing: confirmed from AWS pricing docs (2026-12-11). Conclusion: reasoning, not measured.**
+
+**How AgentCore Runtime bills a session:**
+- Per second, with a 1-second minimum, CPU and memory charged separately.
+- **CPU:** only actual use. No CPU charge during I/O wait (model or tool calls) or idle time,
+  as long as no background process uses CPU. Ours have a little: the session heartbeat
+  (`session_heartbeat.py`) writes to DynamoDB until the microVM ends, and the OpenTelemetry
+  distro (see 14) does some work.
+- **Memory:** charged for the whole time the session is alive, idle or not, at the **peak**
+  memory used so far in the session. It doesn't drop when the microVM goes quiet.
+- **Runtime v2** reclaims idle memory after 120s, but third-party analyses report it charges
+  about 1.8× more per GB-hour than v1 ($0.0169 against $0.00945). Rates not checked against
+  AWS's page; which version our runtimes use not checked either.
+
+**What an idle Temporal Worker costs:** almost no CPU. Its pollers are long-polls held open by
+the server for up to about a minute, so the Worker spends nearly all its time waiting on the
+network. The small periodic work is: re-polling, the Worker heartbeat, gRPC keepalives,
+telemetry. It still holds memory: the process, the SDK runtime and its workflow cache.
+
+**So, per second:** an idle Worker and a drained-but-alive microVM cost about the same, because
+memory dominates both. Freeing the workflow cache on drain doesn't lower the bill, because
+memory is billed at the session's peak.
+
+**What the drained-but-alive time buys:**
+- **Server `main`:** nothing. The next invoke gets a new session (2), so the old microVM never
+  gets work again.
+- **AgentCore single sessions** (server branch `schoeff/agentcore-session-wci-hooks`, if WCI
+  passes the session's stable identity as the AgentCore session ID): the workflow's next
+  invoke can land in the warm microVM and skip the cold start. It still replays the full
+  history, because the workflow cache died with the old Worker. A Worker that never drained
+  would have been better for the user for the same cost.
+
+**Why draining still matters:** it's the only way a microVM ends. While the Worker polls,
+AgentCore counts the session as busy (7), so `idleRuntimeSessionTimeout` never starts. Without
+the debounce drain (8), every microVM would run until `maxLifetime` (8h).
+
+**Impact:** the real cost decision is how long to keep the **Worker** alive (the debounce),
+trading idle memory against a cold start plus a replay for the returning user. Once the
+Worker drains, the time until the microVM ends is close to pure cost, apart from the demo
+reasons in 7 and the warm start with single sessions.
+
+Sources: [AgentCore pricing](https://aws.amazon.com/bedrock/agentcore/pricing/);
+[AgentCore Runtime docs](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/agents-tools-runtime.html);
+[AWS blog on Runtime v2](https://aws.amazon.com/jp/blogs/machine-learning/the-new-agentcore-runtime-elastic-optimized-and-consistently-fast-starts/);
+v2 rates: [FourWeekMBA](https://fourweekmba.com/ai-aws-agentcore-runtime-v2-charges-79-more-per-gb-of-memory/),
+[AWS Builder Center](https://builder.aws.com/content/3KC60kJzFVDfHVxJ5CNecLZVPmA/amazon-bedrock-agentcore-pricing-hidden-costs-that-bill-while-your-agent-idles).
+
 ---
 
 ## Asks for other teams
@@ -358,17 +460,21 @@ one. Move it to Secrets Manager before the first commit.**
   - status without queries, or no polling of idle sessions (9);
   - serverless-aware readiness in the UI (10);
   - storage options in the CLI (12);
-  - query timeouts and retries suited to cold starts (6).
-- **AgentCore:** surface CloudFormation failure reasons in the CLI (14).
+  - query retries suited to cold starts (6).
+- ~~**AgentCore:** surface CloudFormation failure reasons in the CLI (14).~~ Likely fixed in
+  AgentCore CLI v1.0.2 ([aws/agentcore-cli#2760](https://github.com/aws/agentcore-cli/pull/2760)).
 
 ## Still to test
 
 - Whether Updates wake a scaled-to-zero Worker: answer an `ask_user` after the Worker drains.
 - Burst size on one cold start (3).
-- Cold-start duration against the ~30s query budget (6).
+- Cold-start duration against the ~30s query budget (6), step by step: especially the sticky
+  penalty after a drain and history replay time on a long session.
 - Whether eager activity execution actually happens on Temporal Cloud (3). All Workers share
   identity `1@localhost` (16), so history can't show which Worker ran an activity yet.
 - The Worker ending its own session with `stop_runtime_session` after draining (7).
+- Which AgentCore Runtime version (v1 or v2) our runtimes use, and the current per-GB-hour
+  rates (19).
 
 ## Open review decisions
 

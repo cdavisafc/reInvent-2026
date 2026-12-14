@@ -1,5 +1,11 @@
 # ReAct Agent on Bedrock AgentCore
 
+> ⚠️ **Out of date: on Agent Kit 0.11.0.** This project still uses `temporal-agent-harness`
+> 0.11.0, the Agent Kit before its rename, and the `openai==3.8.0` pin that release needs.
+> The other projects here are on `temporal-agent-kit` 0.16.0, whose CLI, UI and module names
+> differ from what this README describes. For the current version of this agent, see
+> [`react_agent_sessions/`](../react_agent_sessions/).
+
 The [temporal-agent-harness](https://github.com/temporal-community/temporal-agent-harness) ReAct
 agent (OpenAI Agents SDK), with its Temporal Worker running as a
 [Temporal Serverless Worker](https://docs.temporal.io/serverless-workers) on
@@ -61,9 +67,20 @@ the runtime again.
 
 ## Prerequisites
 
-The same as `../strands_agent/README.md` (Temporal Cloud namespace, uv, AgentCore CLI 1.x, AWS CLI,
-bootstrapped CDK), plus an **OpenAI API key**. Bedrock model access isn't needed: the agent calls
-OpenAI.
+- A [Temporal Cloud](https://temporal.io/cloud) namespace (or a self-hosted Temporal cluster
+  reachable from AgentCore)
+- Python 3.10+ and [uv](https://docs.astral.sh/uv/)
+- Node.js 20+, for the [AgentCore CLI](https://github.com/aws/agentcore-cli) **1.x or later**:
+  `npm install -g @aws/agentcore@latest`. `agentcore.json` uses the 1.x project format, which the
+  v0 CLI can't read.
+- AWS CLI configured, and the [AWS CDK](https://docs.aws.amazon.com/cdk/v2/guide/getting_started.html)
+  bootstrapped in the target account and region (`cdk bootstrap`)
+- AWS permissions for the AgentCore CLI (S3, IAM, CloudFormation): see [Use the AgentCore
+  CLI](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-permissions.html#runtime-permissions-cli)
+- An **OpenAI API key**. Bedrock model access isn't needed: the agent calls OpenAI.
+
+Docker isn't needed: the CLI uploads a zip of this directory (CodeZip) and AgentCore runs it on a
+managed Python runtime.
 
 ## Setup
 
@@ -201,5 +218,5 @@ OPENAI_API_KEY=... uv run python -c 'import asyncio, agentcore_worker as w; asyn
   write to the runtime's ephemeral disk, where the local server can't read it. A payload over
   Temporal's limit fails loudly instead. If you need offload, use the harness's S3 storage on
   every Worker, server and client.
-- **`ActivityTracker`** is duplicated from `strands_agent/` on purpose. Each example is zipped and
+- **`ActivityTracker`** is duplicated in each project here on purpose. Each example is zipped and
   deployed on its own.

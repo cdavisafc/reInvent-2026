@@ -69,12 +69,22 @@ and register the new Worker Deployment Version.
 
 ### 2. The other projects
 
-Once step 1 works on AgentCore, the same changes in `react_agent`, `order_support` and
-`strands_agent`, plus the root `README.md` run table. `agent_status` doesn't depend on the kit:
+**Status (2026-12-13):** step 1 verified on AgentCore. `order_support` upgraded (with the
+`openai<3.67` pin and its guard test), and the combined demo and the temporary-UI section moved
+to the built-in UI on :8000. `react_agent` deliberately left on 0.11.0 for now, with a banner in
+its README. (`strands_agent` never used the kit, and
+has been removed: the sample lives in `temporalio/samples-python`.)
+
+Once step 1 works on AgentCore, the same changes in `react_agent` and `order_support`,
+plus the root `README.md` run table. `agent_status` doesn't depend on the kit:
 it finds sessions with a visibility query (`TaskQueue` + `WorkflowType`), which is unaffected by
 sessions no longer being children of a session-manager workflow.
 
 ### 3. Clean up
+
+**Status (2026-12-13):** `temporal-agent-kit/` and its nested gitlink deleted, and the
+`status_page.py` comment repointed at the upstream repo. The research doc items are done in
+`agent-kit-serverless-gaps.md`.
 
 - Delete `temporal-agent-kit/` from the repo, including the nested gitlink at
   `temporal-agent-kit/typescript/apps/ui/temporal-agent-kit`. Then repoint the style comment at

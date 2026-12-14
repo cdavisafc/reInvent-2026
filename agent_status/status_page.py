@@ -190,7 +190,8 @@ def create_app(config: StatusConfig) -> FastAPI:
     return app
 
 
-# Styled after the agent kit UI (temporal-agent-kit/typescript/apps/ui/src/app.css): dark only,
+# Styled after the agent kit UI (typescript/apps/ui/src/app.css in the temporal-agent-kit repo,
+# github.com/temporal-community/temporal-agent-kit): dark only,
 # square corners, hairline borders, uppercase mono labels, mono identifiers. The cells' green and
 # red fills are this page's own, for status at a glance.
 PAGE = """<!doctype html>
